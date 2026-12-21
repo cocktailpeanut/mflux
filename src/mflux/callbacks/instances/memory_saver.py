@@ -28,6 +28,9 @@ class MemorySaver(BeforeLoopCallback, InLoopCallback, AfterLoopCallback):
         if cache_limit_bytes is not None:
             if getattr(model, "tiling_config", None) is None and TilingConfig.may_tile_implicitly(model):
                 self.model.tiling_config = TilingConfig()
+            # MLX's fused attention kernel trades speed for memory. Forcing it raises off the Metal GPU.
+            if hasattr(model, "force_fused_attention") and mx.metal.is_available() and mx.default_device() == mx.gpu:
+                self.model.force_fused_attention = True
             mx.set_cache_limit(cache_limit_bytes)
             mx.clear_cache()
             mx.reset_peak_memory()

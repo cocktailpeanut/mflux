@@ -96,6 +96,8 @@ Measured on an M4 Pro (64 GB) at 1024×1024, 12 steps, with MLX 0.32.0. The time
 
 Over four prompts (a shop sign, a concert poster, a portrait and a product photograph, seed 42, MLX 0.32.5) the PSNR of the 8-bit image against the bf16 one was 19 to 33 dB, 25.7 dB on average. The 8-bit images differ from the bf16 ones in layout detail, not in quality: the requested text was correct in all eight images. `-q 4` and `-q 6` were not measured.
 
+With `--low-ram`, the transformer also uses the fused attention kernel of MLX. The memory of this kernel increases with the image size, not with the square of the image size. Thus large images need much less memory, but on Macs before the M5 each step takes more time. On an M1 Max with `-q 8` and MLX 0.32.5, one step of a 1920×1056 edit needed 2.3 GiB of working memory instead of 5.9 GiB. The table above shows measurements from before this change.
+
 Quantization saves memory, not time. Save a quantized model once and load it from disk:
 
 ```sh

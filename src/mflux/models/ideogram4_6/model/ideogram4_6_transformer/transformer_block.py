@@ -19,10 +19,16 @@ class Ideogram46Block(nn.Module):
         self.adaln_modulation = nn.Linear(c.adanln_dim, 4 * c.emb_dim, bias=True)
 
     def __call__(
-        self, x: mx.array, mask: mx.array | None, cos: mx.array, sin: mx.array, adaln_input: mx.array
+        self,
+        x: mx.array,
+        mask: mx.array | None,
+        cos: mx.array,
+        sin: mx.array,
+        adaln_input: mx.array,
+        force_fused_attention: bool = False,
     ) -> mx.array:
         scale_msa, gate_msa, scale_mlp, gate_mlp = mx.split(self.adaln_modulation(adaln_input), 4, axis=-1)
-        attn = self.attention(self.attention_norm1(x) * (1.0 + scale_msa), mask, cos, sin)
+        attn = self.attention(self.attention_norm1(x) * (1.0 + scale_msa), mask, cos, sin, force_fused_attention)
         x = x + mx.tanh(gate_msa) * self.attention_norm2(attn)
         ffn = self.feed_forward(self.ffn_norm1(x) * (1.0 + scale_mlp))
         return x + mx.tanh(gate_mlp) * self.ffn_norm2(ffn)

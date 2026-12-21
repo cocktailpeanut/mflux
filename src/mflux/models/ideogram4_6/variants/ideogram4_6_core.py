@@ -101,7 +101,7 @@ class _Ideogram46Core(nn.Module):
         # 3. Denoising loop: one transformer pass per step, no guidance.
         ctx = self.callbacks.start(seed=seed, prompt=prompt, config=config)
         ctx.before_loop(z)
-        predict = self._predict(self.transformer)
+        predict = self._predict(self.transformer, self.force_fused_attention)
         time_steps = config.time_steps
         for step_index in time_steps:
             try:
@@ -156,7 +156,7 @@ class _Ideogram46Core(nn.Module):
         return llm_embedding
 
     @staticmethod
-    def _predict(transformer: Ideogram46Transformer):
+    def _predict(transformer: Ideogram46Transformer, force_fused_attention: bool):
         def predict(*, z: mx.array, t: mx.array, llm_embedding: mx.array, inputs: dict[str, Any]) -> mx.array:
             cond_len = int(inputs["cond_len"])
             padding = mx.zeros((1, cond_len, z.shape[-1]), dtype=mx.float32)
@@ -167,6 +167,7 @@ class _Ideogram46Core(nn.Module):
                 t=t,
                 position_ids=inputs["position_ids"],
                 indicator=inputs["indicator"],
+                force_fused_attention=force_fused_attention,
             )
             return out[:, cond_len:]
 

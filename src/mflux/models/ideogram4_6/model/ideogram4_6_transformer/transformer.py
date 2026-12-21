@@ -43,6 +43,7 @@ class Ideogram46Transformer(nn.Module):
         indicator: mx.array,
         llm_features: mx.array | None = None,
         llm_embedding: mx.array | None = None,
+        force_fused_attention: bool = False,
     ) -> mx.array:
         dtype = ModelConfig.precision
         is_image = indicator == Ideogram46TokenType.OUTPUT_IMAGE
@@ -64,6 +65,8 @@ class Ideogram46Transformer(nn.Module):
         cos, sin = self.rotary_emb(position_ids)
         cos, sin = cos.astype(h.dtype), sin.astype(h.dtype)
         # One sequence per image: every token attends to every token, so there is no attention mask.
+        # At head size 256, MLX picks unfused attention on Macs before the M5: faster, but it holds the scores of
+        # every token pair at once. Its fused kernel's memory grows with the tokens instead (--low-ram).
         for layer in self.layers:
-            h = layer(h, None, cos, sin, adaln_input)
+            h = layer(h, None, cos, sin, adaln_input, force_fused_attention)
         return self.final_layer(h, c=adaln_input).astype(mx.float32)

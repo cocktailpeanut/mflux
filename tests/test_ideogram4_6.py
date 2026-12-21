@@ -27,6 +27,7 @@ from mflux.models.ideogram4_6.model.ideogram4_6_transformer import (
     Ideogram46Config,
     Ideogram46TokenType,
     Ideogram46Transformer,
+    attention as attention_module,
 )
 from mflux.models.ideogram4_6.weights import Ideogram46WeightDefinition
 
@@ -99,6 +100,7 @@ class _Support:
         model.callbacks = CallbackRegistry()
         model.prompt_cache = {}
         model.tiling_config = None
+        model.force_fused_attention = False
         model.bits = None
         model.tokenizers = {"ideogram4_6": _FakeTokenizer()}
         model.transformer = Ideogram46Transformer(TINY_CONFIG)
@@ -430,6 +432,56 @@ def test_an_edit_needs_a_reference_and_both_or_neither_dimension():
         model.generate_image(seed=1, prompt="x", image_paths=[])
     with pytest.raises(ValueError, match="both width and height"):
         model.generate_image(seed=1, prompt="x", image_paths=["a.png"], width=512)
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_model_setting_reaches_every_attention_call_of_a_generation(enabled):
+    model = _Support.tiny_model(Ideogram46)
+    model.force_fused_attention = enabled
+    seen: list[bool] = []
+    original = attention_module.scaled_dot_product_attention
+
+    def recording(q, k, v, *, scale, mask=None, force_fused=False):
+        seen.append(force_fused)
+        return original(q, k, v, scale=scale, mask=mask)
+
+    with (
+        patch("mflux.models.ideogram4_6.variants.ideogram4_6_core.AppleSiliconUtil.is_m1_or_m2", return_value=True),
+        patch.object(attention_module, "scaled_dot_product_attention", recording),
+    ):
+        model.generate_image(seed=1, prompt="a cup", num_inference_steps=2, height=256, width=256)
+
+    assert seen == [enabled] * (2 * TINY_CONFIG.num_layers)
+
+
+@pytest.mark.fast
+@pytest.mark.skipif(not mx.metal.is_available(), reason="MLX's fused attention kernels run on the Metal GPU only")
+def test_the_fused_attention_kernel_gives_the_same_output_at_the_real_head_size():
+    # The real head size (256), in the real weights' bfloat16; the outputs differ by bfloat16 rounding only.
+    config = Ideogram46Config(
+        emb_dim=512, num_layers=2, num_heads=2, intermediate_size=128, adanln_dim=64, llm_features_dim=128
+    )
+    mx.random.seed(0)
+    transformer = Ideogram46Transformer(config)
+    transformer.set_dtype(mx.bfloat16)
+    num_text, num_image = 8, 64
+    tokens = num_text + num_image
+    inputs = {
+        "x": mx.random.normal((1, tokens, config.in_channels)),
+        "ref_latents": mx.zeros((1, tokens, config.ref_in_channels)),
+        "t": mx.array([0.5]),
+        "position_ids": mx.broadcast_to(mx.arange(tokens)[None, :, None], (1, tokens, 3)).astype(mx.int32),
+        "indicator": mx.array(
+            [[Ideogram46TokenType.LLM_TOKEN] * num_text + [Ideogram46TokenType.OUTPUT_IMAGE] * num_image]
+        ),
+        "llm_features": mx.random.normal((1, tokens, config.llm_features_dim)),
+    }
+
+    default = transformer(**inputs)
+    fused = transformer(**inputs, force_fused_attention=True)
+
+    np.testing.assert_allclose(np.array(fused), np.array(default), atol=0.05)
 
 
 # --- the commands --------------------------------------------------------------------

@@ -43,6 +43,7 @@ class Ideogram46Initializer:
         model.model_config = model_config
         model.callbacks = CallbackRegistry()
         model.tiling_config = None
+        model.force_fused_attention = False
         model.lora_paths = None
         model.lora_scales = None
 
